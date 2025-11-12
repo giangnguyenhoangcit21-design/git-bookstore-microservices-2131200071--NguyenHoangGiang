@@ -1,0 +1,111 @@
+version: "3.9"
+
+services:
+  api-gateway:
+    # Builds the image from the Dockerfile in the ./api-gateway directory
+    build: ./api-gateway
+    # Maps port 8000 on the host machine to port 8000 in the container
+    ports:
+      - "8000:8000"
+    # This service will start after the services it depends on are running
+    depends_on:
+      - user-service
+      - product-service
+      - order-service
+    networks: [bookstore-net]
+
+  frontend:
+    # Builds the image from the Dockerfile in the ./frontend directory
+    build: ./frontend
+    environment:
+      - API_BASE=http://localhost:8000
+    # The frontend depends on the api-gateway being available
+    depends_on:
+      - api-gateway
+    networks: [bookstore-net]
+
+  user-service:
+    # Builds the image from the Dockerfile in the ./user-service directory
+    build: ./user-service
+    # This service depends on its database (user-db)
+    depends_on:
+      - user-db
+    networks: [bookstore-net]
+
+  product-service:
+    # Builds the image from the Dockerfile in the ./product-service directory
+    build: ./product-service
+    # This service depends on its database (product-db)
+    depends_on:
+      - product-db
+    environment:
+      - PGHOST=product-db
+      - PGUSER=postgres
+      - PGPASSWORD=postgres
+      - PGDATABASE=products
+      - PGPORT=5432
+    networks: [bookstore-net]
+
+  order-service:
+    # Builds the image from the Dockerfile in the ./order-service directory
+    build: ./order-service
+    # This service depends on its database, the message broker, and the product-service
+    depends_on:
+      - order-db
+      - message-broker
+      - product-service
+    environment:
+      - PGHOST=order-db
+      - PGUSER=postgres
+      - PGPASSWORD=postgres
+      - PGDATABASE=orders
+      - PGPORT=5432
+      - RABBITMQ_URL=amqp://message-broker:5672
+      - PRODUCT_SERVICE_URL=http://product-service:8002
+    networks: [bookstore-net]
+
+  # Datastores
+  user-db:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - user-data:/data/db
+    networks: [bookstore-net]
+
+  product-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=products
+    volumes:
+      - product-data:/var/lib/postgresql/data
+    networks: [bookstore-net]
+
+  order-db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=orders
+    volumes:
+      - order-data:/var/lib/postgresql/data
+    networks: [bookstore-net]
+      
+  message-broker:
+    image: rabbitmq:3-management
+    restart: unless-stopped
+    ports:
+      - "5672:5672"
+      - "15672:15672" # Host port 15672 maps to RabbitMQ management UI
+    networks: [bookstore-net]
+
+# Named volumes to persist data
+volumes:
+  user-data:
+  product-data:
+  order-data:
+
+# Custom network for all services to communicate
+networks:
+  bookstore-net:
